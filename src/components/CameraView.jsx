@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 
-function CameraView({ onFrame }) {
+function CameraView({ onFrame, wsState, onReconnect, isTranslating, isCapturing, roi }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [hasCamera, setHasCamera] = useState(false);
@@ -9,49 +9,53 @@ function CameraView({ onFrame }) {
   useEffect(() => {
     let stream = null;
     let animationFrameId;
+    let isMounted = true;
 
     const startCamera = async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ 
           video: { width: 640, height: 480, facingMode: 'user' } 
         });
-        if (videoRef.current) {
+        if (videoRef.current && isMounted) {
           videoRef.current.srcObject = stream;
           setHasCamera(true);
+          // Start the frame capture loop
+          captureFrame();
         }
       } catch (err) {
         console.error("Error accessing camera:", err);
-        setError("Camera access denied or unavailable.");
+        if (isMounted) {
+          setError("Camera access denied or unavailable.");
+        }
       }
     };
 
-    startCamera();
-
     const captureFrame = () => {
-      if (videoRef.current && canvasRef.current && hasCamera) {
+      if (videoRef.current && canvasRef.current && isMounted) {
         const video = videoRef.current;
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
         
-        // Draw video frame to canvas
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        // Get base64 JPEG image (lower quality to save bandwidth, e.g. 0.7)
-        const base64Image = canvas.toDataURL('image/jpeg', 0.7);
-        onFrame(base64Image);
+        // Ensure video has loaded enough data to be drawn
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const base64Image = canvas.toDataURL('image/jpeg', 0.7);
+          onFrame(base64Image);
+        }
       }
       
       // Target around 10 FPS to avoid overloading backend/network
       setTimeout(() => {
-        animationFrameId = requestAnimationFrame(captureFrame);
+        if (isMounted) {
+          animationFrameId = requestAnimationFrame(captureFrame);
+        }
       }, 100);
     };
 
-    if (hasCamera) {
-      captureFrame();
-    }
+    startCamera();
 
     return () => {
+      isMounted = false;
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
       }
@@ -59,16 +63,27 @@ function CameraView({ onFrame }) {
         cancelAnimationFrame(animationFrameId);
       }
     };
-  }, [hasCamera, onFrame]);
+  }, [onFrame]);
+
+  const roiStyle = roi ? {
+    left: `${(roi.x / 640) * 100}%`,
+    top: `${(roi.y / 480) * 100}%`,
+    width: `${(roi.w / 640) * 100}%`,
+    height: `${(roi.h / 480) * 100}%`
+  } : {};
 
   return (
-    <div className="camera-container">
+    <>
       {error ? (
         <div className="camera-error">
+          <span className="camera-error-icon">📸</span>
           <p>{error}</p>
+          <button className="btn btn-secondary" onClick={() => window.location.reload()} style={{ marginTop: '0.5rem' }}>
+            🔄 Retry Access
+          </button>
         </div>
       ) : (
-        <>
+        <div className="camera-wrapper">
           <video 
             ref={videoRef} 
             autoPlay 
@@ -84,19 +99,40 @@ function CameraView({ onFrame }) {
             style={{ display: 'none' }}
           />
           
+          {/* Quirky scanning scanline overlay (only when interpreting) */}
+          {isCapturing && <div className="scanlines"></div>}
+          
           {/* Viewfinder overlay */}
           <div className="viewfinder">
             <div className="corner top-left"></div>
             <div className="corner top-right"></div>
             <div className="corner bottom-left"></div>
             <div className="corner bottom-right"></div>
-            <div className="roi-box">
-              <span>ROI</span>
+            
+            <div 
+              className={`roi-box ${isTranslating ? 'active' : ''}`}
+              style={roiStyle}
+            >
+              <span className="roi-label">ROI SCANNER</span>
             </div>
           </div>
-        </>
+
+          {/* Connection Status Indicator dot */}
+          <div className="camera-status-overlay">
+            <button 
+              className="status-indicator" 
+              onClick={onReconnect}
+              title={wsState === 'disconnected' ? "Click to Reconnect" : "Websocket Status"}
+            >
+              <span className={`pulse-dot ${wsState}`}></span>
+              <span>
+                {wsState === 'connected' ? 'LIVE' : wsState === 'connecting' ? 'SYNCING...' : 'OFFLINE'}
+              </span>
+            </button>
+          </div>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
