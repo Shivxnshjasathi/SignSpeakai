@@ -1,8 +1,7 @@
 h5py
 numpy
 scikit-learn
-sklearn
-tensorflow-gpu
+tensorflow        # replaces tensorflow-gpu (GPU version removed)
 keras
 opencv-python
 pyttsx3
