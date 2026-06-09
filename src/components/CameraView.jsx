@@ -1,76 +1,94 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { drawLandmarks } from '../gestureEngine';
 
-function CameraView({ onFrame, wsState, onReconnect, isTranslating, isCapturing, roi }) {
+function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmarks }) {
   const videoRef = useRef(null);
-  const canvasRef = useRef(null);
+  const overlayCanvasRef = useRef(null);
   const [hasCamera, setHasCamera] = useState(false);
   const [error, setError] = useState(null);
+  const streamRef = useRef(null);
+  const animationFrameIdRef = useRef(null);
+  const isMountedRef = useRef(true);
 
+  // Start camera on mount
   useEffect(() => {
-    let stream = null;
-    let animationFrameId;
-    let isMounted = true;
+    isMountedRef.current = true;
 
     const startCamera = async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ 
+        const stream = await navigator.mediaDevices.getUserMedia({ 
           video: { width: 640, height: 480, facingMode: 'user' } 
         });
-        if (videoRef.current && isMounted) {
+        if (videoRef.current && isMountedRef.current) {
           videoRef.current.srcObject = stream;
+          streamRef.current = stream;
           setHasCamera(true);
-          // Start the frame capture loop
-          captureFrame();
         }
       } catch (err) {
         console.error("Error accessing camera:", err);
-        if (isMounted) {
+        if (isMountedRef.current) {
           setError("Camera access denied or unavailable.");
         }
       }
     };
 
-    const captureFrame = () => {
-      if (videoRef.current && canvasRef.current && isMounted) {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        
-        // Ensure video has loaded enough data to be drawn
-        if (video.readyState === video.HAVE_ENOUGH_DATA) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const base64Image = canvas.toDataURL('image/jpeg', 0.7);
-          onFrame(base64Image);
-        }
-      }
-      
-      // Target around 10 FPS to avoid overloading backend/network
-      setTimeout(() => {
-        if (isMounted) {
-          animationFrameId = requestAnimationFrame(captureFrame);
-        }
-      }, 100);
-    };
-
     startCamera();
 
     return () => {
-      isMounted = false;
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+      isMountedRef.current = false;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
       }
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
+      if (animationFrameIdRef.current) {
+        cancelAnimationFrame(animationFrameIdRef.current);
       }
     };
-  }, [onFrame]);
+  }, []);
 
-  const roiStyle = roi ? {
-    left: `${(roi.x / 640) * 100}%`,
-    top: `${(roi.y / 480) * 100}%`,
-    width: `${(roi.w / 640) * 100}%`,
-    height: `${(roi.h / 480) * 100}%`
-  } : {};
+  // Frame capture loop — sends video element directly to gesture engine
+  useEffect(() => {
+    let running = true;
+
+    const captureLoop = () => {
+      if (!running) return;
+
+      if (videoRef.current && videoRef.current.readyState >= 2) {
+        // Send the video element directly — MediaPipe processes it
+        onFrame(videoRef.current);
+      }
+
+      // ~12 FPS for smooth detection without overloading
+      setTimeout(() => {
+        if (running) {
+          animationFrameIdRef.current = requestAnimationFrame(captureLoop);
+        }
+      }, 83);
+    };
+
+    if (hasCamera) {
+      captureLoop();
+    }
+
+    return () => {
+      running = false;
+      if (animationFrameIdRef.current) {
+        cancelAnimationFrame(animationFrameIdRef.current);
+      }
+    };
+  }, [hasCamera, onFrame]);
+
+  // Draw hand landmarks on the overlay canvas
+  useEffect(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    if (landmarks && isCapturing) {
+      drawLandmarks(ctx, landmarks, canvas);
+    } else {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, [landmarks, isCapturing]);
 
   return (
     <>
@@ -91,12 +109,13 @@ function CameraView({ onFrame, wsState, onReconnect, isTranslating, isCapturing,
             muted 
             className="video-feed"
           />
-          {/* Hidden canvas for extracting frames */}
+          
+          {/* Canvas overlay for drawing hand landmarks */}
           <canvas 
-            ref={canvasRef} 
+            ref={overlayCanvasRef} 
             width={640} 
             height={480} 
-            style={{ display: 'none' }}
+            className="landmark-canvas"
           />
           
           {/* Quirky scanning scanline overlay (only when interpreting) */}
@@ -108,28 +127,29 @@ function CameraView({ onFrame, wsState, onReconnect, isTranslating, isCapturing,
             <div className="corner top-right"></div>
             <div className="corner bottom-left"></div>
             <div className="corner bottom-right"></div>
-            
-            <div 
-              className={`roi-box ${isTranslating ? 'active' : ''}`}
-              style={roiStyle}
-            >
-              <span className="roi-label">ROI SCANNER</span>
+          </div>
+
+          {/* Engine Status Indicator */}
+          <div className="camera-status-overlay">
+            <div className="status-indicator">
+              <span className={`pulse-dot ${
+                engineStatus === 'ready' ? 'connected' : 
+                engineStatus === 'loading' ? 'connecting' : 'disconnected'
+              }`}></span>
+              <span>
+                {engineStatus === 'ready' ? (isCapturing ? 'DETECTING' : 'READY') : 
+                 engineStatus === 'loading' ? 'LOADING AI...' : 'ERROR'}
+              </span>
             </div>
           </div>
 
-          {/* Connection Status Indicator dot */}
-          <div className="camera-status-overlay">
-            <button 
-              className="status-indicator" 
-              onClick={onReconnect}
-              title={wsState === 'disconnected' ? "Click to Reconnect" : "Websocket Status"}
-            >
-              <span className={`pulse-dot ${wsState}`}></span>
-              <span>
-                {wsState === 'connected' ? 'LIVE' : wsState === 'connecting' ? 'SYNCING...' : 'OFFLINE'}
-              </span>
-            </button>
-          </div>
+          {/* Hand detected indicator */}
+          {isCapturing && isTranslating && (
+            <div className="hand-detected-badge">
+              <span className="hd-dot"></span>
+              Hand Detected
+            </div>
+          )}
         </div>
       )}
     </>

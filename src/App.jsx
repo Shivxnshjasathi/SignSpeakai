@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import CameraView from './components/CameraView';
 import ControlPanel from './components/ControlPanel';
 import GestureTrainer from './components/GestureTrainer';
+import { initGestureEngine, detectGesture, drawLandmarks, isEngineReady } from './gestureEngine';
 
 function App() {
   const [mode, setMode] = useState('text'); // 'text' or 'calculator'
@@ -10,14 +11,13 @@ function App() {
   const [confidence, setConfidence] = useState(0);
   const [builtText, setBuiltText] = useState('');
   const [expression, setExpression] = useState('');
-  const [wsState, setWsState] = useState('connecting'); // 'connecting' | 'connected' | 'disconnected'
   const [toastMessage, setToastMessage] = useState('');
 
-  // New Usability & Calibration States
+  // Engine & UI states
   const [activeTab, setActiveTab] = useState('interpreter'); // 'interpreter' | 'training'
-  const [isCapturing, setIsCapturing] = useState(false); // Default to false (Start Interpreter via button click)
-  const [roi, setRoi] = useState({ x: 300, y: 100, w: 300, h: 300 }); // Dynamic ROI
-  const [threshImg, setThreshImg] = useState(null); // B&W hand mask image
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [engineStatus, setEngineStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
+  const [currentLandmarks, setCurrentLandmarks] = useState(null);
 
   // Light/Dark Theme Setup
   const [theme, setTheme] = useState(() => {
@@ -40,100 +40,33 @@ function App() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
-  // Ref for the websocket
-  const ws = useRef(null);
-  const reconnectTimeoutRef = useRef(null);
+  // Debounce state for gesture recognition
+  const sameFrameCountRef = useRef(0);
+  const lastWordRef = useRef('');
 
-  const connectWebSocket = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current);
-    }
-    setWsState('connecting');
-    if (ws.current) {
-      try {
-        ws.current.close();
-      } catch (e) {
-        console.error(e);
-      }
-    }
+  // Initialize MediaPipe engine
+  useEffect(() => {
+    let cancelled = false;
+    setEngineStatus('loading');
 
-    // Connect to WebSocket server
-    ws.current = new WebSocket('ws://localhost:8000/ws/infer');
-
-    ws.current.onopen = () => {
-      console.log("WebSocket Connected");
-      setWsState('connected');
-    };
-
-    let sameFrameCount = 0;
-    let lastWord = '';
-
-    ws.current.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.status === 'success' && data.word) {
-        setCurrentWord(data.word);
-        setConfidence(data.confidence);
-
-        if (data.word === lastWord) {
-          sameFrameCount++;
-        } else {
-          sameFrameCount = 0;
-          lastWord = data.word;
+    initGestureEngine()
+      .then(() => {
+        if (!cancelled) {
+          setEngineStatus('ready');
+          console.log('✅ MediaPipe HandLandmarker ready!');
         }
-
-        // Debounce: accept word after 10 consistent frames
-        if (sameFrameCount > 10) {
-          handleRecognizedWord(data.word);
-          sameFrameCount = 0; // reset
+      })
+      .catch((err) => {
+        console.error('Failed to initialize gesture engine:', err);
+        if (!cancelled) {
+          setEngineStatus('error');
         }
-      } else if (data.status === 'unrecognized') {
-        setCurrentWord('Not a Word ⚠️');
-        setConfidence(data.confidence);
-        sameFrameCount = 0;
-        lastWord = '';
-      } else {
-        setCurrentWord('');
-        setConfidence(0);
-        sameFrameCount = 0;
-        lastWord = '';
-      }
+      });
 
-      // Capture thresholded mask from backend
-      if (data.thresh_img) {
-        setThreshImg(data.thresh_img);
-      }
-      // Capture dynamic auto-tracked ROI coordinates
-      if (data.roi) {
-        setRoi(data.roi);
-      }
-    };
-
-    ws.current.onerror = (err) => {
-      console.error("WebSocket Error:", err);
-      setWsState('disconnected');
-    };
-
-    ws.current.onclose = () => {
-      console.log("WebSocket Disconnected");
-      setWsState('disconnected');
-      // Auto-reconnect after 5 seconds
-      reconnectTimeoutRef.current = setTimeout(() => {
-        console.log("Attempting WebSocket auto-reconnection...");
-        connectWebSocket();
-      }, 5000);
-    };
+    return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => {
-    connectWebSocket();
-    return () => {
-      if (ws.current) ws.current.close();
-      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-    };
-  }, [connectWebSocket]);
-
-  // Wrap the logic in a ref to avoid recreating ws connection,
-  // while keeping state inside the socket message handler
+  // Wrap state in ref for stable access from frame loop
   const stateRef = useRef({ mode, builtText, expression, voiceEnabled });
   useEffect(() => {
     stateRef.current = { mode, builtText, expression, voiceEnabled };
@@ -154,7 +87,6 @@ function App() {
         setExpression('');
       } else if (word === '=') {
         try {
-          // Normalize expression and evaluate safely
           const cleanExpr = currentExpr.replace(/X/gi, '*').replace(/[^0-9+\-*/.]/g, '');
           const result = new Function('return ' + cleanExpr)();
           setExpression(`${currentExpr} = ${result}`);
@@ -165,7 +97,6 @@ function App() {
           if (currentVoice) speakText('Error');
         }
       } else {
-        // Prevent appending after evaluation shows result (= in expression)
         if (currentExpr.includes('=')) {
           setExpression(word);
         } else {
@@ -184,10 +115,41 @@ function App() {
     }
   };
 
-  const handleFrame = useCallback((base64Image) => {
-    // Only send frames if the interpreter is actively turned ON by the user
-    if (isCapturing && ws.current && ws.current.readyState === WebSocket.OPEN) {
-      ws.current.send(base64Image);
+  /**
+   * Called by CameraView on each video frame.
+   * Runs MediaPipe detection and classifies the gesture.
+   */
+  const handleFrame = useCallback((video) => {
+    if (!isCapturing || !isEngineReady()) return;
+
+    const result = detectGesture(video);
+
+    if (result && result.gesture) {
+      setCurrentLandmarks(result.landmarks);
+
+      // Clean gesture name (remove emojis for debounce matching)
+      const cleanGesture = result.gesture.replace(/[\u{1F600}-\u{1F9FF}]/gu, '').trim();
+      setCurrentWord(result.gesture);
+      setConfidence(result.confidence);
+
+      if (cleanGesture === lastWordRef.current) {
+        sameFrameCountRef.current++;
+      } else {
+        sameFrameCountRef.current = 0;
+        lastWordRef.current = cleanGesture;
+      }
+
+      // Debounce: accept word after 15 consistent frames (~1.5s at 10fps)
+      if (sameFrameCountRef.current > 15) {
+        handleRecognizedWord(result.gesture);
+        sameFrameCountRef.current = 0;
+      }
+    } else {
+      setCurrentLandmarks(null);
+      setCurrentWord('');
+      setConfidence(0);
+      sameFrameCountRef.current = 0;
+      lastWordRef.current = '';
     }
   }, [isCapturing]);
 
@@ -205,7 +167,7 @@ function App() {
       if (!next) {
         setCurrentWord('');
         setConfidence(0);
-        setThreshImg(null);
+        setCurrentLandmarks(null);
       }
       showToast(next ? "Interpreter active! Start signing." : "Interpreter paused.");
       return next;
@@ -214,25 +176,25 @@ function App() {
 
   // Generate reactive Mascot messages
   const mascot = (() => {
-    if (wsState === 'connecting') {
+    if (engineStatus === 'loading') {
       return {
         avatar: '🤖',
         title: 'Signy is waking up...',
-        text: 'Waking up the neural channels. Get your hands ready!'
+        text: 'Loading MediaPipe AI model. This only takes a moment!'
       };
     }
-    if (wsState === 'disconnected') {
+    if (engineStatus === 'error') {
       return {
-        avatar: '🔌',
-        title: 'Signy is offline',
-        text: 'Oh no! The python server is asleep. Start "python Code/server.py" and click the status dot to reconnect!'
+        avatar: '⚠️',
+        title: 'Engine Error',
+        text: 'Failed to load the AI model. Please refresh the page and ensure you have internet access.'
       };
     }
     if (!isCapturing) {
       return {
         avatar: '⏸️',
         title: 'Interpreter Paused',
-        text: 'Interpreter is asleep. Click the green "Start Interpreter" button to wake me up!'
+        text: 'Click the green "Start Interpreter" button to begin detecting gestures!'
       };
     }
     if (currentWord) {
@@ -246,13 +208,13 @@ function App() {
       return {
         avatar: '🧮',
         title: 'Calculator Mode Active',
-        text: 'Show digits (0-9) or operators (+, -, X, /, =, C) inside the ROI. I will compute it!'
+        text: 'Show digit gestures (1-5) or use the keypad. Hold steady for 1.5 seconds to register!'
       };
     }
     return {
       avatar: '👋',
       title: 'Signy is Listening',
-      text: 'Show a gesture in the dynamic dashed ROI box. I translate letters, numbers, and phrases!'
+      text: 'Show a hand gesture to the camera. I detect ASL letters, digits, and phrases like "I Love You" 🤟!'
     };
   })();
 
@@ -284,7 +246,7 @@ function App() {
               setIsCapturing(false);
             }}
           >
-            🎓 Train AI Model
+            📖 Gesture Guide
           </button>
         </div>
 
@@ -305,42 +267,43 @@ function App() {
               <button 
                 className={`interpreter-toggle-btn ${isCapturing ? 'active' : 'paused'}`}
                 onClick={toggleCapturing}
+                disabled={engineStatus !== 'ready'}
               >
-                {isCapturing ? '🔴 Pause Interpreter' : '🟢 Start Interpreter'}
+                {engineStatus === 'loading' ? '⏳ Loading AI...' :
+                 engineStatus === 'error' ? '❌ Engine Error' :
+                 isCapturing ? '🔴 Pause Interpreter' : '🟢 Start Interpreter'}
               </button>
 
               <div className="glass-card camera-card">
                 <CameraView 
                   onFrame={handleFrame} 
-                  wsState={wsState} 
-                  onReconnect={connectWebSocket} 
+                  engineStatus={engineStatus}
                   isTranslating={!!currentWord}
                   isCapturing={isCapturing}
-                  roi={roi}
+                  landmarks={currentLandmarks}
                 />
               </div>
-
-              {/* Real-time AI binary mask viewer ("capture hand image") */}
-              {isCapturing && threshImg && (
-                <div className="glass-card mask-preview-card">
-                  <h4>🔬 AI Viewfinder (Hand Mask)</h4>
-                  <div className="mask-image-container">
-                    <img src={threshImg} alt="AI Mask" className="mask-image" />
-                  </div>
-                </div>
-              )}
 
               <div className="glass-card prediction-box">
                 <h3>Current Recognition</h3>
                 <div className="prediction-content">
-                  <span className={`pred-word ${currentWord === 'Not a Word ⚠️' ? 'waiting' : !currentWord ? 'waiting' : ''}`} style={{ color: currentWord === 'Not a Word ⚠️' ? 'var(--accent-danger)' : '' }}>
+                  <span className={`pred-word ${!currentWord ? 'waiting' : ''}`}>
                     {currentWord || "Waiting for gesture..."}
                   </span>
                   {confidence > 0 && <span className="pred-conf">{(confidence * 100).toFixed(1)}%</span>}
                 </div>
+                {isCapturing && currentWord && (
+                  <div className="debounce-bar">
+                    <div 
+                      className="debounce-fill" 
+                      style={{ width: `${Math.min(100, (sameFrameCountRef.current / 15) * 100)}%` }}
+                    ></div>
+                    <span className="debounce-label">Hold steady to confirm...</span>
+                  </div>
+                )}
               </div>
 
-              <div className="mascot-container" onClick={wsState === 'disconnected' ? connectWebSocket : undefined} style={{ cursor: wsState === 'disconnected' ? 'pointer' : 'default' }}>
+              <div className="mascot-container" style={{ cursor: 'default' }}>
                 <div className="mascot-avatar">{mascot.avatar}</div>
                 <div className="mascot-bubble">
                   <h4>{mascot.title}</h4>
@@ -362,8 +325,7 @@ function App() {
                 currentWord={currentWord}
                 speakText={speakText}
                 showToast={showToast}
-                wsState={wsState}
-                onReconnect={connectWebSocket}
+                engineStatus={engineStatus}
               />
             </div>
           </>

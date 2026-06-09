@@ -1,407 +1,199 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
+
+const gestureCategories = [
+  {
+    title: '🖐️ Common Phrases',
+    description: 'These gestures are detected based on finger positions and palm orientation.',
+    gestures: [
+      { name: 'Hello 👋', fingers: 'All 5 fingers extended, palm facing camera', emoji: '👋', difficulty: 'Easy' },
+      { name: 'I Love You 🤟', fingers: 'Thumb + Index + Pinky extended, Middle + Ring curled', emoji: '🤟', difficulty: 'Easy' },
+      { name: 'Like 👍', fingers: 'Only thumb up, all fingers curled', emoji: '👍', difficulty: 'Easy' },
+      { name: 'Peace ✌️', fingers: 'Index + Middle extended & spread, others curled', emoji: '✌️', difficulty: 'Easy' },
+      { name: 'OK 👌', fingers: 'Thumb + Index tips touching, others extended', emoji: '👌', difficulty: 'Medium' },
+      { name: 'Rock On 🤘', fingers: 'Index + Pinky extended, Middle + Ring curled', emoji: '🤘', difficulty: 'Easy' },
+      { name: 'Fist ✊', fingers: 'All fingers curled into a fist', emoji: '✊', difficulty: 'Easy' },
+    ]
+  },
+  {
+    title: '🔤 ASL Letters',
+    description: 'American Sign Language fingerspelling — hold steady for 1.5 seconds to register.',
+    gestures: [
+      { name: 'A', fingers: 'Fist with thumb alongside (not tucked)', emoji: '🅰️', difficulty: 'Easy' },
+      { name: 'B', fingers: 'Four fingers extended together, thumb curled', emoji: '🅱️', difficulty: 'Easy' },
+      { name: 'C', fingers: 'Hand curved in a C shape', emoji: '©️', difficulty: 'Medium' },
+      { name: 'D', fingers: 'Index extended, thumb+middle touching to form circle', emoji: '🇩', difficulty: 'Medium' },
+      { name: 'E', fingers: 'All fingers curled, thumb tucked', emoji: '📧', difficulty: 'Easy' },
+      { name: 'F', fingers: 'Same as OK — thumb+index touching, others extended', emoji: '🇫', difficulty: 'Medium' },
+      { name: 'G', fingers: 'Index pointing sideways, thumb parallel', emoji: '🇬', difficulty: 'Medium' },
+      { name: 'H', fingers: 'Index + Middle extended sideways together', emoji: '🇭', difficulty: 'Medium' },
+      { name: 'I', fingers: 'Only pinky extended', emoji: '🇮', difficulty: 'Easy' },
+      { name: 'K', fingers: 'Index + Middle extended & spread, thumb between', emoji: '🇰', difficulty: 'Hard' },
+      { name: 'L', fingers: 'Thumb + Index at right angle (L shape)', emoji: '🇱', difficulty: 'Easy' },
+      { name: 'O', fingers: 'All fingers curved to form circle with thumb', emoji: '🅾️', difficulty: 'Medium' },
+      { name: 'R', fingers: 'Index + Middle crossed', emoji: '🇷', difficulty: 'Hard' },
+      { name: 'U', fingers: 'Index + Middle extended together (not spread)', emoji: '🇺', difficulty: 'Easy' },
+      { name: 'V', fingers: 'Index + Middle extended & spread (V sign)', emoji: '🇻', difficulty: 'Easy' },
+      { name: 'W', fingers: 'Index + Middle + Ring extended, others curled', emoji: '🇼', difficulty: 'Easy' },
+      { name: 'X', fingers: 'Index finger hooked/partially bent', emoji: '✖️', difficulty: 'Medium' },
+      { name: 'Y', fingers: 'Thumb + Pinky extended, others curled (hang loose)', emoji: '🇾', difficulty: 'Easy' },
+    ]
+  },
+  {
+    title: '🔢 Digits',
+    description: 'Number gestures from 1 to 5, detected by finger count.',
+    gestures: [
+      { name: '1', fingers: 'Only index finger extended', emoji: '1️⃣', difficulty: 'Easy' },
+      { name: '2', fingers: 'Index + Middle extended (same as V)', emoji: '2️⃣', difficulty: 'Easy' },
+      { name: '3', fingers: 'Thumb + Index + Middle extended', emoji: '3️⃣', difficulty: 'Easy' },
+      { name: '4', fingers: 'All fingers except thumb extended', emoji: '4️⃣', difficulty: 'Easy' },
+      { name: '5', fingers: 'All five fingers extended (open hand)', emoji: '5️⃣', difficulty: 'Easy' },
+    ]
+  }
+];
+
+const difficultyColors = {
+  'Easy': '#34d399',
+  'Medium': '#fbbf24',
+  'Hard': '#f87171'
+};
 
 function GestureTrainer({ speakText, showToast }) {
-  const [gestures, setGestures] = useState([]);
-  const [newGestureName, setNewGestureName] = useState('');
-  const [newGestureId, setNewGestureId] = useState(1);
-  const [trainingStatus, setTrainingStatus] = useState('idle'); // 'idle' | 'training'
+  const [expandedCategory, setExpandedCategory] = useState(0);
+  const [searchTerm, setSearchTerm] = useState('');
 
-  // Recording states
-  const [recordingGesture, setRecordingGesture] = useState(null); // gesture object being recorded
-  const [recordProgress, setRecordProgress] = useState(0);
-  const [recordMax, setRecordMax] = useState(150);
-  const [isRecordingActive, setIsRecordingActive] = useState(false);
-  const [countdown, setCountdown] = useState(0);
-
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const recordingWs = useRef(null);
-  const streamRef = useRef(null);
-  const animationFrameIdRef = useRef(null);
-
-  // Fetch gestures list
-  const fetchGestures = async () => {
-    try {
-      const res = await fetch('http://localhost:8000/api/gestures');
-      if (!res.ok) {
-        throw new Error(`Server returned status ${res.status}`);
-      }
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        setGestures(data);
-        
-        // Auto-calculate next gesture ID
-        if (data.length > 0) {
-          const maxId = Math.max(...data.map(g => g.g_id));
-          setNewGestureId(maxId + 1);
-        } else {
-          setNewGestureId(1);
-        }
-      } else {
-        console.error("Invalid gestures data format, expected array:", data);
-        setGestures([]);
-      }
-    } catch (err) {
-      console.error("Error fetching gestures:", err);
-      setGestures([]);
-    }
-  };
-
-  // Check training status
-  const checkTrainingStatus = async () => {
-    try {
-      const res = await fetch('http://localhost:8000/api/gestures/train/status');
-      const data = await res.json();
-      setTrainingStatus(data.status);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  useEffect(() => {
-    fetchGestures();
-    checkTrainingStatus();
-    
-    // Poll training status if active
-    const interval = setInterval(() => {
-      checkTrainingStatus();
-    }, 2000);
-
-    return () => {
-      clearInterval(interval);
-      stopCamera();
-      if (recordingWs.current) recordingWs.current.close();
-    };
-  }, []);
-
-  // Create new gesture DB entry & folder
-  const handleCreateGesture = async (e) => {
-    e.preventDefault();
-    if (!newGestureName.trim()) {
-      showToast("Please enter a gesture name!");
-      return;
-    }
-    
-    try {
-      const res = await fetch('http://localhost:8000/api/gestures/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ g_id: newGestureId, g_name: newGestureName.trim() })
-      });
-      const data = await res.json();
-      if (data.status === 'success') {
-        showToast(`Created gesture "${newGestureName}"!`);
-        setNewGestureName('');
-        fetchGestures();
-      }
-    } catch (err) {
-      showToast("Error creating gesture!");
-      console.error(err);
-    }
-  };
-
-  // Trigger retraining in background
-  const handleTrainModel = async () => {
-    try {
-      const res = await fetch('http://localhost:8000/api/gestures/train', { method: 'POST' });
-      const data = await res.json();
-      if (data.status === 'started' || data.status === 'running') {
-        showToast("Model retraining started! Please wait.");
-        setTrainingStatus('training');
-      }
-    } catch (err) {
-      showToast("Failed to start training!");
-      console.error(err);
-    }
-  };
-
-  // Stop camera tracks
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    if (animationFrameIdRef.current) {
-      cancelAnimationFrame(animationFrameIdRef.current);
-      animationFrameIdRef.current = null;
-    }
-  };
-
-  // Start recording webcam stream
-  const startRecordingFlow = (gesture) => {
-    setRecordingGesture(gesture);
-    setRecordProgress(0);
-    setIsRecordingActive(false);
-    setCountdown(3); // 3-second countdown
-  };
-
-  // Countdown timer effect
-  useEffect(() => {
-    if (countdown > 0) {
-      const timer = setTimeout(() => {
-        setCountdown(prev => prev - 1);
-      }, 1000);
-      return () => clearTimeout(timer);
-    } else if (countdown === 0 && recordingGesture && !isRecordingActive) {
-      startCameraAndWebSocket();
-    }
-  }, [countdown, recordingGesture]);
-
-  const startCameraAndWebSocket = async () => {
-    try {
-      // 1. Start camera
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: 'user' }
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-
-      // 2. Open WebSocket
-      recordingWs.current = new WebSocket(`ws://localhost:8000/ws/record?g_id=${recordingGesture.g_id}`);
-      
-      recordingWs.current.onopen = () => {
-        setIsRecordingActive(true);
-        // Start capture loop
-        captureRecordFrame();
-      };
-
-      recordingWs.current.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.status === 'recording') {
-          setRecordProgress(data.pic_no);
-          setRecordMax(data.max_pics);
-        } else if (data.status === 'complete') {
-          showToast(`Capture complete for "${recordingGesture.g_name}"!`);
-          handleCloseRecordModal();
-          fetchGestures();
-        }
-      };
-
-      recordingWs.current.onclose = () => {
-        console.log("Record socket closed.");
-      };
-
-    } catch (err) {
-      console.error(err);
-      showToast("Camera access failed!");
-      handleCloseRecordModal();
-    }
-  };
-
-  const captureRecordFrame = () => {
-    if (videoRef.current && canvasRef.current && streamRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d');
-
-      if (video.readyState === video.HAVE_ENOUGH_DATA) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const base64Image = canvas.toDataURL('image/jpeg', 0.7);
-        if (recordingWs.current && recordingWs.current.readyState === WebSocket.OPEN) {
-          recordingWs.current.send(base64Image);
-        }
-      }
-    }
-
-    // Capture at 10 FPS
-    setTimeout(() => {
-      if (streamRef.current) {
-        animationFrameIdRef.current = requestAnimationFrame(captureRecordFrame);
-      }
-    }, 100);
-  };
-
-  const handleCloseRecordModal = () => {
-    stopCamera();
-    if (recordingWs.current) {
-      try {
-        recordingWs.current.close();
-      } catch (e) {}
-    }
-    setRecordingGesture(null);
-    setIsRecordingActive(false);
-    setCountdown(0);
-    setRecordProgress(0);
-  };
+  const filteredCategories = gestureCategories.map(cat => ({
+    ...cat,
+    gestures: cat.gestures.filter(g =>
+      g.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      g.fingers.toLowerCase().includes(searchTerm.toLowerCase())
+    )
+  })).filter(cat => cat.gestures.length > 0);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.3fr', gap: '1.5rem', alignItems: 'start' }}>
+    <div className="gesture-trainer-container">
       
-      {/* Left Column: Create Gesture & Train Control */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        
-        {/* Create Gesture Card */}
-        <div className="glass-card">
-          <h3 style={{ fontFamily: 'Outfit', fontSize: '1.2rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>
-            ➕ Create New Gesture
-          </h3>
-          <form onSubmit={handleCreateGesture} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="slider-group">
-              <label>Gesture ID (Auto-incremented)</label>
-              <input 
-                type="number" 
-                value={newGestureId} 
-                onChange={(e) => setNewGestureId(parseInt(e.target.value) || 1)}
-                className="text-box"
-                style={{ minHeight: '44px', padding: '0.5rem 1rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.75rem', color: 'var(--text-primary)', fontWeight: 'bold' }}
-              />
-            </div>
-            <div className="slider-group">
-              <label>Gesture Name / Output Text</label>
-              <input 
-                type="text" 
-                placeholder="e.g. Please, Thank You, A" 
-                value={newGestureName} 
-                onChange={(e) => setNewGestureName(e.target.value)}
-                className="text-box"
-                style={{ minHeight: '44px', padding: '0.5rem 1rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.75rem', color: 'var(--text-primary)' }}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-              Add to Database
-            </button>
-          </form>
-        </div>
-
-        {/* Train Model Card */}
-        <div className="glass-card" style={{ border: trainingStatus === 'training' ? '1px solid var(--accent-success)' : 'var(--glass-border)' }}>
-          <h3 style={{ fontFamily: 'Outfit', fontSize: '1.2rem', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-            ⚡ Train AI Interpreter
-          </h3>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: '1.4' }}>
-            After capturing 150 images for each new gesture, click Retrain to compile the dataset and train the model.
+      {/* Hero section */}
+      <div className="glass-card trainer-hero">
+        <div className="trainer-hero-content">
+          <h2>📖 Gesture Reference Guide</h2>
+          <p>
+            Learn the hand signs that SignSpeak AI can detect. Each gesture is recognized 
+            using <strong>MediaPipe hand tracking</strong> — no external hardware needed!
           </p>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', padding: '0.75rem', background: 'rgba(0,0,0,0.15)', borderRadius: '0.75rem' }}>
-            <span className={`pulse-dot ${trainingStatus === 'training' ? 'connecting' : 'connected'}`}></span>
-            <span style={{ fontSize: '0.88rem', fontWeight: '700', textTransform: 'uppercase' }}>
-              {trainingStatus === 'training' ? '🔄 Training in progress...' : '🟢 System Idle (Ready to Train)'}
-            </span>
+          <div className="trainer-stats">
+            <div className="stat-item">
+              <span className="stat-number">{gestureCategories.reduce((a, c) => a + c.gestures.length, 0)}</span>
+              <span className="stat-label">Total Gestures</span>
+            </div>
+            <div className="stat-item">
+              <span className="stat-number">18</span>
+              <span className="stat-label">ASL Letters</span>
+            </div>
+            <div className="stat-item">
+              <span className="stat-number">7</span>
+              <span className="stat-label">Phrases</span>
+            </div>
+            <div className="stat-item">
+              <span className="stat-number">5</span>
+              <span className="stat-label">Digits</span>
+            </div>
           </div>
-
-          <button 
-            className="btn btn-primary" 
-            style={{ width: '100%', background: trainingStatus === 'training' ? 'var(--text-secondary)' : 'var(--accent-success)' }}
-            onClick={handleTrainModel}
-            disabled={trainingStatus === 'training'}
-          >
-            {trainingStatus === 'training' ? 'Training...' : '⚡ Retrain AI Model'}
-          </button>
         </div>
       </div>
 
-      {/* Right Column: Gestures Database list */}
-      <div className="glass-card">
-        <h3 style={{ fontFamily: 'Outfit', fontSize: '1.2rem', marginBottom: '1rem', color: 'var(--text-primary)' }}>
-          📁 Gesture Catalog
-        </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '520px', overflowY: 'auto', paddingRight: '0.25rem' }}>
-          {gestures.map((g) => {
-            const pct = Math.min(100, (g.img_count / 150) * 100);
-            return (
-              <div 
-                key={g.g_id} 
-                style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'space-between', 
-                  gap: '1rem', 
-                  padding: '0.85rem 1rem', 
-                  background: 'var(--bg-secondary)', 
-                  border: '1px solid var(--border-color)', 
-                  borderRadius: '1rem' 
-                }}
-              >
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700', fontSize: '0.95rem' }}>
-                    <span>{g.g_name} <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>(ID {g.g_id})</span></span>
-                    <span style={{ color: g.img_count >= 150 ? 'var(--accent-success)' : 'var(--text-secondary)' }}>
-                      {g.img_count}/150 imgs
-                    </span>
-                  </div>
-                  
-                  {/* Progress bar */}
-                  <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: pct >= 100 ? 'var(--accent-success)' : 'var(--accent-primary)', transition: 'width 0.4s ease' }}></div>
-                  </div>
-                </div>
+      {/* Search */}
+      <div className="trainer-search-bar">
+        <input
+          type="text"
+          placeholder="🔍 Search gestures (e.g. 'thumb', 'peace', 'L')..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="trainer-search-input"
+        />
+      </div>
 
-                <button 
-                  className="btn btn-secondary" 
-                  style={{ minWidth: '85px', padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}
-                  onClick={() => startRecordingFlow(g)}
-                  disabled={trainingStatus === 'training'}
-                >
-                  📷 {g.img_count >= 150 ? 'Recapture' : 'Record'}
-                </button>
+      {/* Gesture Categories */}
+      <div className="trainer-categories">
+        {filteredCategories.map((category, catIndex) => (
+          <div key={catIndex} className="glass-card trainer-category-card">
+            <div 
+              className="trainer-category-header" 
+              onClick={() => setExpandedCategory(expandedCategory === catIndex ? -1 : catIndex)}
+            >
+              <div>
+                <h3>{category.title}</h3>
+                <p className="trainer-category-desc">{category.description}</p>
               </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Floating Recording Viewfinder Modal Overlay */}
-      {recordingGesture && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-          <div className="glass-card" style={{ width: '90%', maxWidth: '440px', padding: '1.5rem', textAlign: 'center', border: '1px solid var(--accent-primary)' }}>
-            <h3 style={{ fontFamily: 'Outfit', fontSize: '1.25rem', marginBottom: '0.5rem' }}>
-              Recording "{recordingGesture.g_name}"
-            </h3>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
-              Hold the sign in the camera. We will capture 150 images.
-            </p>
-
-            <div style={{ position: 'relative', width: '100%', aspectRatio: '4/3', background: '#000', borderRadius: '1rem', overflow: 'hidden', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              {countdown > 0 ? (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', zIndex: 5 }}>
-                  <span style={{ fontSize: '3.5rem', fontWeight: '800', color: 'var(--accent-primary)', animation: 'pulse 1s infinite' }}>{countdown}</span>
-                  <span style={{ fontSize: '0.85rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>Get Ready...</span>
-                </div>
-              ) : null}
-
-              <video 
-                ref={videoRef} 
-                autoPlay 
-                playsInline 
-                muted 
-                style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-              />
-              
-              <canvas ref={canvasRef} width={640} height={480} style={{ display: 'none' }} />
-              
-              <div className="scanlines"></div>
-
-              {/* Viewfinder borders */}
-              <div className="viewfinder">
-                <div className="corner top-left"></div>
-                <div className="corner top-right"></div>
-                <div className="corner bottom-left"></div>
-                <div className="corner bottom-right"></div>
+              <div className="trainer-category-toggle">
+                <span className="gesture-count-badge">{category.gestures.length}</span>
+                <span className={`guide-header-icon ${expandedCategory === catIndex ? 'expanded' : ''}`}>▶</span>
               </div>
             </div>
 
-            {/* Recording Progress Bar */}
-            {isRecordingActive && (
-              <div style={{ marginBottom: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.25rem' }}>
-                  <span>Capturing hand frames...</span>
-                  <span>{recordProgress} / {recordMax}</span>
-                </div>
-                <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div style={{ width: `${(recordProgress / recordMax) * 100}%`, height: '100%', background: 'var(--accent-primary)', transition: 'width 0.1s linear' }}></div>
-                </div>
+            <div className={`trainer-category-content ${expandedCategory === catIndex ? 'expanded' : ''}`}>
+              <div className="trainer-gesture-grid">
+                {category.gestures.map((gesture, gIndex) => (
+                  <div 
+                    key={gIndex} 
+                    className="trainer-gesture-card"
+                    onClick={() => {
+                      speakText(gesture.name.replace(/[^\w\s]/g, '').trim());
+                      showToast(`"${gesture.name}" — try it in the Live Interpreter!`);
+                    }}
+                  >
+                    <div className="gesture-card-emoji">{gesture.emoji}</div>
+                    <div className="gesture-card-info">
+                      <h4>{gesture.name}</h4>
+                      <p>{gesture.fingers}</p>
+                      <span 
+                        className="difficulty-badge" 
+                        style={{ background: difficultyColors[gesture.difficulty] + '25', color: difficultyColors[gesture.difficulty] }}
+                      >
+                        {gesture.difficulty}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            )}
+            </div>
+          </div>
+        ))}
+      </div>
 
-            <button className="btn btn-danger" style={{ width: '100%' }} onClick={handleCloseRecordModal}>
-              Cancel Recording
-            </button>
+      {/* Tips card */}
+      <div className="glass-card trainer-tips-card">
+        <h3>💡 Tips for Better Detection</h3>
+        <div className="tips-grid">
+          <div className="tip-item">
+            <span className="tip-icon">💡</span>
+            <div>
+              <strong>Good Lighting</strong>
+              <p>Ensure your hand is well-lit. Avoid backlighting.</p>
+            </div>
+          </div>
+          <div className="tip-item">
+            <span className="tip-icon">🖐️</span>
+            <div>
+              <strong>Clear Background</strong>
+              <p>Use a plain background for best tracking accuracy.</p>
+            </div>
+          </div>
+          <div className="tip-item">
+            <span className="tip-icon">⏱️</span>
+            <div>
+              <strong>Hold Steady</strong>
+              <p>Hold each gesture for ~1.5 seconds to confirm detection.</p>
+            </div>
+          </div>
+          <div className="tip-item">
+            <span className="tip-icon">📏</span>
+            <div>
+              <strong>Proper Distance</strong>
+              <p>Keep your hand 30–60cm from the camera for optimal detection.</p>
+            </div>
           </div>
         </div>
-      )}
-
+      </div>
     </div>
   );
 }

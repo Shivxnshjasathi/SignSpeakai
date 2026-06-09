@@ -6,7 +6,7 @@ function ControlPanel({
   builtText, setBuiltText,
   expression, setExpression,
   currentWord, speakText,
-  showToast, wsState, onReconnect
+  showToast, engineStatus
 }) {
   const [guideExpanded, setGuideExpanded] = useState(false);
 
@@ -203,20 +203,20 @@ function ControlPanel({
             <h4>Common Phrases</h4>
             <div className="guide-grid">
               <div className="guide-item">👋 <span>Hello</span></div>
-              <div className="guide-item">🤟 <span>I love you</span></div>
+              <div className="guide-item">🤟 <span>I Love You</span></div>
               <div className="guide-item">👍 <span>Like</span></div>
-              <div className="guide-item">🧠 <span>Remember</span></div>
-              <div className="guide-item">🍀 <span>Luck</span></div>
-              <div className="guide-item">❤️ <span>Love</span></div>
-              <div className="guide-item">👤 <span>You</span></div>
-              <div className="guide-item">🙋 <span>I/Me</span></div>
+              <div className="guide-item">✌️ <span>Peace</span></div>
+              <div className="guide-item">👌 <span>OK</span></div>
+              <div className="guide-item">🤘 <span>Rock On</span></div>
+              <div className="guide-item">✊ <span>Fist</span></div>
+              <div className="guide-item">🖐️ <span>Five/Hello</span></div>
             </div>
           </div>
 
           <div className="guide-section">
             <h4>Supported Letters</h4>
             <div className="guide-grid">
-              {['A', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'].map((char) => (
+              {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'O', 'R', 'U', 'V', 'W', 'X', 'Y'].map((char) => (
                 <div key={char} className="guide-item">{char}</div>
               ))}
             </div>
@@ -225,7 +225,7 @@ function ControlPanel({
           <div className="guide-section">
             <h4>Supported Digits</h4>
             <div className="guide-grid">
-              {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              {['1', '2', '3', '4', '5'].map((digit) => (
                 <div key={digit} className="guide-item">{digit}</div>
               ))}
             </div>
