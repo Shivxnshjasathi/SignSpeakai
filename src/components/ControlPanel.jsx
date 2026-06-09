@@ -1,18 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 
 function ControlPanel({
-  mode, setMode,
-  voiceEnabled, setVoiceEnabled,
-  builtText, setBuiltText,
-  expression, setExpression,
-  currentWord, speakText,
-  showToast, engineStatus
+  mode,
+  setMode,
+  voiceEnabled,
+  setVoiceEnabled,
+  builtText,
+  setBuiltText,
+  expression,
+  setExpression,
+  currentWord,
+  speakText,
+  showToast,
+  engineStatus,
 }) {
   const [guideExpanded, setGuideExpanded] = useState(false);
 
   const handleAddWord = () => {
     if (currentWord) {
-      setBuiltText((prev) => (prev ? prev + ' ' + currentWord : currentWord));
+      setBuiltText((prev) => (prev ? prev + " " + currentWord : currentWord));
       if (voiceEnabled) {
         speakText(currentWord);
       }
@@ -24,14 +30,14 @@ function ControlPanel({
 
   const handleClearText = () => {
     if (builtText) {
-      setBuiltText('');
+      setBuiltText("");
       showToast("Cleared sentence");
     }
   };
 
   const handleClearExpr = () => {
     if (expression) {
-      setExpression('');
+      setExpression("");
       showToast("Cleared expression");
     }
   };
@@ -39,15 +45,15 @@ function ControlPanel({
   const handleDeleteLastWord = () => {
     setBuiltText((prev) => {
       const trimmed = prev.trim();
-      if (!trimmed) return '';
+      if (!trimmed) return "";
       const words = trimmed.split(/\s+/);
       if (words.length <= 1) {
         showToast("Sentence cleared");
-        return '';
+        return "";
       }
       words.pop();
       showToast("Removed last word");
-      return words.join(' ');
+      return words.join(" ");
     });
   };
 
@@ -69,20 +75,22 @@ function ControlPanel({
   };
 
   const handleKeypadClick = (val) => {
-    if (val === 'C') {
-      setExpression('');
-    } else if (val === '=') {
+    if (val === "C") {
+      setExpression("");
+    } else if (val === "=") {
       try {
-        const cleanExpr = expression.replace(/X/gi, '*').replace(/[^0-9+\-*/.]/g, '');
-        const result = new Function('return ' + cleanExpr)();
+        const cleanExpr = expression
+          .replace(/X/gi, "*")
+          .replace(/[^0-9+\-*/.]/g, "");
+        const result = new Function("return " + cleanExpr)();
         setExpression(`${expression} = ${result}`);
         if (voiceEnabled) speakText(`Result is ${result}`);
       } catch (e) {
-        setExpression('Error');
-        if (voiceEnabled) speakText('Error');
+        setExpression("Error");
+        if (voiceEnabled) speakText("Error");
       }
     } else {
-      if (expression.includes('=')) {
+      if (expression.includes("=")) {
         setExpression(val);
       } else {
         setExpression((prev) => prev + val);
@@ -94,7 +102,10 @@ function ControlPanel({
     <div className="glass-card control-panel">
       <div className="panel-header">
         <h2>Controls</h2>
-        <label className="toggle-switch" title="Speak predicted words out loud automatically">
+        <label
+          className="toggle-switch"
+          title="Speak predicted words out loud automatically"
+        >
           <input
             type="checkbox"
             checked={voiceEnabled}
@@ -107,29 +118,37 @@ function ControlPanel({
 
       <div className="mode-selector">
         <button
-          className={`mode-btn ${mode === 'text' ? 'active' : ''}`}
-          onClick={() => setMode('text')}
+          className={`mode-btn ${mode === "text" ? "active" : ""}`}
+          onClick={() => setMode("text")}
         >
           ✏️ Text Mode
         </button>
         <button
-          className={`mode-btn ${mode === 'calculator' ? 'active' : ''}`}
-          onClick={() => setMode('calculator')}
+          className={`mode-btn ${mode === "calculator" ? "active" : ""}`}
+          onClick={() => setMode("calculator")}
         >
           🧮 Calculator Mode
         </button>
       </div>
 
-      {mode === 'text' && (
+      {mode === "text" && (
         <div className="mode-content text-mode">
           <div className="actions">
             <button className="btn btn-primary" onClick={handleAddWord}>
               ➕ Add Word
             </button>
-            <button className="btn btn-secondary" onClick={handleDeleteLastWord} disabled={!builtText}>
+            <button
+              className="btn btn-secondary"
+              onClick={handleDeleteLastWord}
+              disabled={!builtText}
+            >
               ⬅️ Backspace
             </button>
-            <button className="btn btn-danger" onClick={handleClearText} disabled={!builtText}>
+            <button
+              className="btn btn-danger"
+              onClick={handleClearText}
+              disabled={!builtText}
+            >
               🧹 Clear All
             </button>
           </div>
@@ -138,11 +157,19 @@ function ControlPanel({
             <div className="result-display-header">
               <span className="label">Current Sentence:</span>
               {builtText && (
-                <div style={{ display: 'flex', gap: '0.25rem' }}>
-                  <button className="mini-copy-btn" onClick={handleSpeakSentence} title="Speak entire sentence">
+                <div style={{ display: "flex", gap: "0.25rem" }}>
+                  <button
+                    className="mini-copy-btn"
+                    onClick={handleSpeakSentence}
+                    title="Speak entire sentence"
+                  >
                     🔊 Speak
                   </button>
-                  <button className="mini-copy-btn" onClick={handleCopyText} title="Copy sentence to clipboard">
+                  <button
+                    className="mini-copy-btn"
+                    onClick={handleCopyText}
+                    title="Copy sentence to clipboard"
+                  >
                     📋 Copy
                   </button>
                 </div>
@@ -153,30 +180,62 @@ function ControlPanel({
         </div>
       )}
 
-      {mode === 'calculator' && (
+      {mode === "calculator" && (
         <div className="mode-content calc-mode">
           <div className="actions">
-            <button className="btn btn-danger" onClick={handleClearExpr} disabled={!expression}>
+            <button
+              className="btn btn-danger"
+              onClick={handleClearExpr}
+              disabled={!expression}
+            >
               🧹 Clear Expression
             </button>
           </div>
 
           {/* Virtual calculator keypad for ease of use */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem', marginTop: '0.25rem' }}>
-            {['7', '8', '9', '/'].map((char) => (
-              <button key={char} className="btn btn-secondary" style={{ padding: '0.5rem', minWidth: 'auto' }} onClick={() => handleKeypadClick(char)}>{char}</button>
-            ))}
-            {['4', '5', '6', 'X'].map((char) => (
-              <button key={char} className="btn btn-secondary" style={{ padding: '0.5rem', minWidth: 'auto' }} onClick={() => handleKeypadClick(char)}>{char}</button>
-            ))}
-            {['1', '2', '3', '-'].map((char) => (
-              <button key={char} className="btn btn-secondary" style={{ padding: '0.5rem', minWidth: 'auto' }} onClick={() => handleKeypadClick(char)}>{char}</button>
-            ))}
-            {['0', 'C', '=', '+'].map((char) => (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(4, 1fr)",
+              gap: "0.5rem",
+              marginTop: "0.25rem",
+            }}
+          >
+            {["7", "8", "9", "/"].map((char) => (
               <button
                 key={char}
-                className={`btn ${char === '=' ? 'btn-primary' : char === 'C' ? 'btn-danger' : 'btn-secondary'}`}
-                style={{ padding: '0.5rem', minWidth: 'auto' }}
+                className="btn btn-secondary"
+                style={{ padding: "0.5rem", minWidth: "auto" }}
+                onClick={() => handleKeypadClick(char)}
+              >
+                {char}
+              </button>
+            ))}
+            {["4", "5", "6", "X"].map((char) => (
+              <button
+                key={char}
+                className="btn btn-secondary"
+                style={{ padding: "0.5rem", minWidth: "auto" }}
+                onClick={() => handleKeypadClick(char)}
+              >
+                {char}
+              </button>
+            ))}
+            {["1", "2", "3", "-"].map((char) => (
+              <button
+                key={char}
+                className="btn btn-secondary"
+                style={{ padding: "0.5rem", minWidth: "auto" }}
+                onClick={() => handleKeypadClick(char)}
+              >
+                {char}
+              </button>
+            ))}
+            {["0", "C", "=", "+"].map((char) => (
+              <button
+                key={char}
+                className={`btn ${char === "=" ? "btn-primary" : char === "C" ? "btn-danger" : "btn-secondary"}`}
+                style={{ padding: "0.5rem", minWidth: "auto" }}
                 onClick={() => handleKeypadClick(char)}
               >
                 {char}
@@ -192,32 +251,79 @@ function ControlPanel({
       )}
 
       {/* Collapsible Gesture Cheat Sheet Drawer */}
-      <div className="glass-card gesture-guide-card" style={{ marginTop: 'auto', background: 'rgba(0, 0, 0, 0.15)' }}>
-        <div className="guide-header" onClick={() => setGuideExpanded(!guideExpanded)}>
+      <div
+        className="glass-card gesture-guide-card"
+        style={{ marginTop: "auto", background: "rgba(0, 0, 0, 0.15)" }}
+      >
+        <div
+          className="guide-header"
+          onClick={() => setGuideExpanded(!guideExpanded)}
+        >
           <h3>📖 Gesture Guide</h3>
-          <span className={`guide-header-icon ${guideExpanded ? 'expanded' : ''}`}>▶</span>
+          <span
+            className={`guide-header-icon ${guideExpanded ? "expanded" : ""}`}
+          >
+            ▶
+          </span>
         </div>
 
-        <div className={`guide-content ${guideExpanded ? 'expanded' : ''}`}>
+        <div className={`guide-content ${guideExpanded ? "expanded" : ""}`}>
           <div className="guide-section">
             <h4>Common Phrases</h4>
             <div className="guide-grid">
-              <div className="guide-item">👋 <span>Hello</span></div>
-              <div className="guide-item">🤟 <span>I Love You</span></div>
-              <div className="guide-item">👍 <span>Like</span></div>
-              <div className="guide-item">✌️ <span>Peace</span></div>
-              <div className="guide-item">👌 <span>OK</span></div>
-              <div className="guide-item">🤘 <span>Rock On</span></div>
-              <div className="guide-item">✊ <span>Fist</span></div>
-              <div className="guide-item">🖐️ <span>Five/Hello</span></div>
+              <div className="guide-item">
+                👋 <span>Hello</span>
+              </div>
+              <div className="guide-item">
+                🤟 <span>I Love You</span>
+              </div>
+              <div className="guide-item">
+                👍 <span>Like</span>
+              </div>
+              <div className="guide-item">
+                ✌️ <span>Peace</span>
+              </div>
+              <div className="guide-item">
+                👌 <span>OK</span>
+              </div>
+              <div className="guide-item">
+                🤘 <span>Rock On</span>
+              </div>
+              <div className="guide-item">
+                ✊ <span>Fist</span>
+              </div>
+              <div className="guide-item">
+                🖐️ <span>Five/Hello</span>
+              </div>
             </div>
           </div>
 
           <div className="guide-section">
             <h4>Supported Letters</h4>
             <div className="guide-grid">
-              {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'O', 'R', 'U', 'V', 'W', 'X', 'Y'].map((char) => (
-                <div key={char} className="guide-item">{char}</div>
+              {[
+                "A",
+                "B",
+                "C",
+                "D",
+                "E",
+                "F",
+                "G",
+                "H",
+                "I",
+                "K",
+                "L",
+                "O",
+                "R",
+                "U",
+                "V",
+                "W",
+                "X",
+                "Y",
+              ].map((char) => (
+                <div key={char} className="guide-item">
+                  {char}
+                </div>
               ))}
             </div>
           </div>
@@ -225,8 +331,10 @@ function ControlPanel({
           <div className="guide-section">
             <h4>Supported Digits</h4>
             <div className="guide-grid">
-              {['1', '2', '3', '4', '5'].map((digit) => (
-                <div key={digit} className="guide-item">{digit}</div>
+              {["1", "2", "3", "4", "5"].map((digit) => (
+                <div key={digit} className="guide-item">
+                  {digit}
+                </div>
               ))}
             </div>
           </div>

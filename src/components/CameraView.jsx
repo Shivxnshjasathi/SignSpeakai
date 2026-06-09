@@ -1,7 +1,13 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { drawLandmarks } from '../gestureEngine';
+import React, { useRef, useEffect, useState, useCallback } from "react";
+import { drawLandmarks } from "../gestureEngine";
 
-function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmarks }) {
+function CameraView({
+  onFrame,
+  engineStatus,
+  isTranslating,
+  isCapturing,
+  landmarks,
+}) {
   const videoRef = useRef(null);
   const overlayCanvasRef = useRef(null);
   const [hasCamera, setHasCamera] = useState(false);
@@ -16,8 +22,8 @@ function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmar
 
     const startCamera = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { width: 640, height: 480, facingMode: 'user' } 
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: "user" },
         });
         if (videoRef.current && isMountedRef.current) {
           videoRef.current.srcObject = stream;
@@ -37,7 +43,7 @@ function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmar
     return () => {
       isMountedRef.current = false;
       if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current.getTracks().forEach((track) => track.stop());
       }
       if (animationFrameIdRef.current) {
         cancelAnimationFrame(animationFrameIdRef.current);
@@ -81,7 +87,7 @@ function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmar
   useEffect(() => {
     const canvas = overlayCanvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext("2d");
 
     if (landmarks && isCapturing) {
       drawLandmarks(ctx, landmarks, canvas);
@@ -96,31 +102,35 @@ function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmar
         <div className="camera-error">
           <span className="camera-error-icon">📸</span>
           <p>{error}</p>
-          <button className="btn btn-secondary" onClick={() => window.location.reload()} style={{ marginTop: '0.5rem' }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => window.location.reload()}
+            style={{ marginTop: "0.5rem" }}
+          >
             🔄 Retry Access
           </button>
         </div>
       ) : (
         <div className="camera-wrapper">
-          <video 
-            ref={videoRef} 
-            autoPlay 
-            playsInline 
-            muted 
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
             className="video-feed"
           />
-          
+
           {/* Canvas overlay for drawing hand landmarks */}
-          <canvas 
-            ref={overlayCanvasRef} 
-            width={640} 
-            height={480} 
+          <canvas
+            ref={overlayCanvasRef}
+            width={640}
+            height={480}
             className="landmark-canvas"
           />
-          
+
           {/* Quirky scanning scanline overlay (only when interpreting) */}
           {isCapturing && <div className="scanlines"></div>}
-          
+
           {/* Viewfinder overlay */}
           <div className="viewfinder">
             <div className="corner top-left"></div>
@@ -132,13 +142,23 @@ function CameraView({ onFrame, engineStatus, isTranslating, isCapturing, landmar
           {/* Engine Status Indicator */}
           <div className="camera-status-overlay">
             <div className="status-indicator">
-              <span className={`pulse-dot ${
-                engineStatus === 'ready' ? 'connected' : 
-                engineStatus === 'loading' ? 'connecting' : 'disconnected'
-              }`}></span>
+              <span
+                className={`pulse-dot ${
+                  engineStatus === "ready"
+                    ? "connected"
+                    : engineStatus === "loading"
+                      ? "connecting"
+                      : "disconnected"
+                }`}
+              ></span>
               <span>
-                {engineStatus === 'ready' ? (isCapturing ? 'DETECTING' : 'READY') : 
-                 engineStatus === 'loading' ? 'LOADING AI...' : 'ERROR'}
+                {engineStatus === "ready"
+                  ? isCapturing
+                    ? "DETECTING"
+                    : "READY"
+                  : engineStatus === "loading"
+                    ? "LOADING AI..."
+                    : "ERROR"}
               </span>
             </div>
           </div>
